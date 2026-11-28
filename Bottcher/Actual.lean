@@ -1,11 +1,19 @@
-import Bottcher.Area
-import Bottcher.Pray
-import Series.Series.Dyadic
-import Series.Series.Rat
+module
+
+public import Bottcher.Area
+public import Bottcher.Pray
+public import Series.Series.Dyadic
+public import Series.Series.Rat
+public meta import Bottcher.Area
+public meta import Bottcher.Pray
+public meta import Series.Series.Dyadic
+public meta import Series.Series.Rat
 
 /-!
 # Actual computation of the Böttcher series for the Mandelbrot set
 -/
+
+@[expose] public section
 
 open MeasureTheory (volume)
 open scoped Real

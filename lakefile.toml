@@ -9,14 +9,16 @@ relaxedAutoImplicit = false
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
+rev = "56a005855ea17e0b0958f73ec801ae140b0a1679"
 
 [[require]]
 name = "ray"
-scope = "girving"
+git = "https://github.com/girving/ray.git"
+rev = "53f17081c44a88a16e0d2e1876451beb38653bed"
 
 [[require]]
 name = "series"
-scope = "girving"
+path = "../series"
 
 [[lean_lib]]
 name = "Bottcher"

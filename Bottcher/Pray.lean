@@ -1,14 +1,19 @@
-import Ray.Dynamics.Multibrot.RayEqn
-import Series.Analysis.ContDiff
-import Series.Analysis.Small
-import Series.Series.Shift
-import Series.Series.Sqrt
+module
+
+public import Ray.Multibrot.Area
+public import Ray.Multibrot.RayEqn
+public import Series.Analysis.ContDiff
+public import Series.Analysis.Small
+public import Series.Series.Shift
+public import Series.Series.Sqrt
 
 /-!
 # Power series computation of `pray` via `cascade`
 
 I couldn't resist naming it `spray`, for `Series.spray` (`pray` is also one letter atop `ray`).
 -/
+
+@[expose] public section
 
 open Function (uncurry)
 open scoped Topology
@@ -30,7 +35,10 @@ lemma iteratedDeriv_cascade (lt : k < d ^ n) :
     · exact contDiffAt_const
   refine iteratedDeriv_eq_zero_of_small ?_ ?_ lt
   · exact ((ca.sub contDiffAt_const).of_le le_top)
-  · simpa using (cascade_approx (d := d) (n := n)).norm_right
+  · have h := (cascade_approx (d := d) (n := n)).norm_right
+    simp only [norm_pow] at h
+    simp only [sub_zero]
+    exact h
 
 /-- `cascade` is flat for `n ≠ 0` -/
 lemma deriv_cascade (n0 : n ≠ 0) : deriv (cascade d n) 0 = 0 := by
@@ -246,6 +254,7 @@ lemma valid_pray_newton (k : ℕ) :
       refine Series.approx_inv ?_ (by simp) (by simp)
       refine Series.congr_right_of_eventuallyEq ?_ de
       exact approx_sub Series.approx_one (approx_descent_p a (by omega) le)
+  tight := by intros; assumption
 
 omit [ApproxSeries α ℂ] [ApproxDiv2 α ℂ] in
 /-- Series computation of `pray` -/
