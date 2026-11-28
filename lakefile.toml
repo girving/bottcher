@@ -14,11 +14,12 @@ rev = "56a005855ea17e0b0958f73ec801ae140b0a1679"
 [[require]]
 name = "ray"
 git = "https://github.com/girving/ray.git"
-rev = "53f17081c44a88a16e0d2e1876451beb38653bed"
+rev = "75d38a904591d9ae222c5ee99952815ef07b60d9"
 
 [[require]]
 name = "series"
-path = "../series"
+git = "https://github.com/girving/series"
+rev = "170c80a835bfaac9c603ab8329548b26a6085dbd"
 
 [[lean_lib]]
 name = "Bottcher"
