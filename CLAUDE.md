@@ -19,6 +19,9 @@ they give, on top of [ray](https://github.com/girving/ray) (the mathematics) and
 - `Bottcher/Pray.lean`: `descent` expresses `pray 2` through `cascade`, `Series.descent` computes it,
   and `pray_newton` solves `p = descent p` by Newton's method. Its `tight` step is an interval Newton
   step using `descent_s`, the slope of `descent` between a point and an enclosure.
+  Series square roots and inverses take proofs about their arguments, so `Series.descent` and
+  `Series.descent_s` are computed together with their correctness (`DescentGood`, `DescentSGood`)
+  from `DescentOk`, `DescentSOk`.
 - `Bottcher/Area.lean`: `upper n` bounds the area by Grönwall's formula, `supper n` computes it.
 - `Bottcher/Actual.lean`: the bound proved by `native_decide` over exact `Dyadic` arithmetic.
 

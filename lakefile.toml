@@ -19,7 +19,7 @@ rev = "75d38a904591d9ae222c5ee99952815ef07b60d9"
 [[require]]
 name = "series"
 git = "https://github.com/girving/series"
-rev = "170c80a835bfaac9c603ab8329548b26a6085dbd"
+rev = "1661b9735573901d7395caa4f2ce4aee9b903064"
 
 [[lean_lib]]
 name = "Bottcher"

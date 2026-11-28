@@ -116,6 +116,13 @@ noncomputable def descent_p (k n : ℕ) (z p : ℂ) (f : ℕ) : ℂ := match f w
     if k < 2 ^ n then 0 else
     (descent_p k (n + 1) z p f - z ^ (2 ^ (n + 1) - 1)) / (2 * descent k n z p (f + 1))
 
+/-- `descent_p` vanishes at `z = 0` -/
+@[simp] lemma descent_p_zero : descent_p k n 0 p f = 0 := by
+  induction' f with f h generalizing n
+  · simp only [descent_p]
+  · have nz : 2 ^ (n + 1) - 1 ≠ 0 := by simp [Nat.sub_eq_zero_iff_le]
+    simp only [descent_p, h, zero_pow nz, sub_self, zero_div, ite_self]
+
 /-- The derivative of `descent` w.r.t. `p` is given by `descent_p` -/
 lemma hasDerivAt_descent : ∀ᶠ q in 𝓝 (0,1),
     HasDerivAt (fun p ↦ descent k n q.1 p f) (descent_p k n q.1 q.2 f) q.2 := by
@@ -248,24 +255,51 @@ lemma dslope_descent : ∀ᶠ q : ℂ × ℂ × ℂ in 𝓝 (0,1,1),
 
 /-!
 ### Series computation of `descent` and `descent_p`
+
+Series square roots and inverses take proofs that their arguments approximate something monic, since
+their Newton solves intersect enclosures. `descent` takes square roots of its own recursive results,
+so we compute each result together with the proof that it approximates `descent` (`DescentGood`),
+given that the argument approximates something (`DescentOk`).
 -/
 
 variable {α : Type} [SeriesScalar α] [ApproxSeries α ℂ] [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ]
 
-/-- `Series` computation of `descent` and `descent_p` -/
-def Series.descent (k n : ℕ) (p : Series α) (f : ℕ) : Series α × Series α :=
-  let o := p.order
-  match f with
-  | 0 => (.const 1 o, .const 0 o)
-  | f + 1 =>
-    if k < 2 ^ n then (.const 1 o, .const 0 o) else
-    let s := 2 ^ (n + 1) - 1
-    let (a, da) := p.descent k (n + 1) f
-    let b := sqrt (a - p <<< s)
-    let db := div2 ((da - (const 1 o : Series α) <<< s) * b.inv 1)
-    (b, db)
+/-- What `Series.descent` needs to know about its arguments -/
+structure DescentOk (k n : ℕ) (p : Series α) (f : ℕ) : Prop where
+  near : ∃ p' : ℂ → ℂ, approx p p'
+  fuel : k - n ≤ f
+  order : p.order ≤ k
 
-omit [Div2 α] in
+/-- What `Series.descent` promises about its result -/
+structure DescentGood (k n : ℕ) (p : Series α) (f : ℕ) (r : Series α × Series α) : Prop where
+  order1 : r.1.order = p.order
+  order2 : r.2.order = p.order
+  approx1 : ∀ {p' : ℂ → ℂ}, approx p p' → approx r.1 (fun z ↦ descent k n z (p' z) f)
+  approx2 : ∀ {p' : ℂ → ℂ}, approx p p' → approx r.2 (fun z ↦ descent_p k n z (p' z) f)
+
+/-- What `Series.descent_s` needs to know about its arguments -/
+structure DescentSOk (k n : ℕ) (m x : Series α) (f : ℕ) : Prop where
+  near_m : ∃ m' : ℂ → ℂ, approx m m'
+  near_x : ∃ x' : ℂ → ℂ, approx x x'
+  fuel : k - n ≤ f
+  order : x.order ≤ k
+
+/-- What `Series.descent_s` promises about its result -/
+structure DescentSGood (k n : ℕ) (m x : Series α) (f : ℕ) (r : Series α × Series α × Series α) :
+    Prop where
+  orders : m.order = x.order →
+    r.1.order = x.order ∧ r.2.1.order = x.order ∧ r.2.2.order = x.order
+  approxs : ∀ {m' x' : ℂ → ℂ}, approx m m' → approx x x' →
+    approx r.1 (fun z ↦ descent k n z (m' z) f) ∧
+    approx r.2.1 (fun z ↦ descent k n z (x' z) f) ∧
+    approx r.2.2 (fun z ↦ descent_s k n z (m' z) (x' z) f)
+
+/-- What the extension step for `pray` needs to know about its argument -/
+structure PrayGood (k : ℕ) (p : Series α) : Prop where
+  near : ∃ p' : ℂ → ℂ, approx p p'
+  order : p.order ≤ k
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
 @[approx] lemma approx_one_cascade (le : k ≤ 2 ^ n) :
     approx (.const 1 k : Series α) (cascade 2 n) := by
   intro i lt
@@ -276,131 +310,307 @@ omit [Div2 α] in
   split_ifs with h <;> try omega
   all_goals simp_all
 
-@[approx] lemma approx_descent {p : Series α} {p' : ℂ → ℂ} (ap : approx p p')
-    (fuel : k - n ≤ f) (pk : p.order ≤ k) :
-    approx (p.descent k n f).1 (fun z ↦ descent k n z (p' z) f) := by
-  induction' f with f h generalizing n k
-  · simp only [descent, Series.descent]
-    simp only [nonpos_iff_eq_zero, Nat.sub_eq_zero_iff_le] at fuel
-    exact approx_one_cascade (le_trans (by order) Nat.lt_two_pow_self.le)
-  · simp only [Series.descent, descent]
-    split_ifs with kn
-    · exact approx_one_cascade (by omega)
-    · refine Series.approx_sqrt ?_ (by simp [Nat.sub_eq_zero_iff_le])
-      exact approx_sub (h (by omega) pk) (by approx)
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+/-- `1 - d` has an inverse if `d` vanishes at `0` -/
+lemma hasInv_one_sub {d : Series α} {d' : ℂ → ℂ} (ad : approx d d')
+    (d0 : d' 0 = 0) : (.const 1 k - d : Series α).HasInv 1 :=
+  .intro (y' := fun z ↦ 1 - d' z) (approx_sub Series.approx_one ad) (by simp [d0]) (by simp [d0])
 
-@[approx] lemma approx_descent_p {p : Series α} {p' : ℂ → ℂ} (ap : approx p p')
-    (fuel : k - n ≤ f) (pk : p.order ≤ k) :
-    approx (p.descent k n f).2 (fun z ↦ descent_p k n z (p' z) f) := by
-  induction' f with f h generalizing n
-  · exact Series.approx_zero
-  · simp only [Series.descent, descent_p]
-    split_ifs with kn
-    · exact Series.approx_zero
-    · simp only [div_eq_mul_inv, mul_inv, ← mul_assoc _ _⁻¹, mul_comm _ (2 : ℂ)⁻¹, mul_assoc _⁻¹]
-      simp only [← div2_eq_mul]
-      refine approx_div2 (approx_mul (approx_sub (h (by omega)) (by approx)) ?_)
-      refine Series.approx_inv ?_ (by simp) (by simp)
-      simpa only [descent, kn, ↓reduceIte, Series.descent] using approx_descent ap fuel pk
+section Descent
+
+variable {p : Series α} {r : Series α × Series α}
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+lemma DescentOk.succ (h : DescentOk k n p (f + 1)) : DescentOk k (n + 1) p f := by
+  obtain ⟨ap, fuel, order⟩ := h
+  exact ⟨ap, by omega, order⟩
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+lemma DescentOk.order_le (h : DescentOk k n p f) : p.order ≤ 2 ^ n ∨ (f ≠ 0 ∧ ¬k < 2 ^ n) := by
+  obtain ⟨_, fuel, order⟩ := h
+  have := Nat.lt_two_pow_self (n := n)
+  omega
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+/-- The base cases of `descent` -/
+lemma DescentGood.base (h : DescentOk k n p f) (b : f = 0 ∨ k < 2 ^ n) :
+    DescentGood k n p f (.const 1 p.order, .const 0 p.order) := by
+  have le : p.order ≤ 2 ^ n := by
+    have := h.order_le
+    omega
+  have d1 : ∀ z q, descent k n z q f = cascade 2 n z := by
+    intro z q
+    cases f with
+    | zero => simp only [descent]
+    | succ f => simp only [descent, b.resolve_left (by omega), ↓reduceIte]
+  have d2 : ∀ z q, descent_p k n z q f = 0 := by
+    intro z q
+    cases f with
+    | zero => simp only [descent_p]
+    | succ f => simp only [descent_p, b.resolve_left (by omega), ↓reduceIte]
+  refine ⟨by simp, by simp, fun _ ↦ ?_, fun _ ↦ ?_⟩
+  · simp only [d1]
+    exact approx_one_cascade le
+  · simp only [d2]
+    exact Series.approx_zero
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+/-- The argument of the square root in `descent` is monic -/
+lemma DescentGood.monic (g : DescentGood k (n + 1) p f r) (h : DescentOk k (n + 1) p f) :
+    (r.1 - p <<< (2 ^ (n + 1) - 1)).Monic := by
+  obtain ⟨⟨p', ap⟩, _, _⟩ := h
+  refine ⟨fun z ↦ descent k (n + 1) z (p' z) f - z ^ (2 ^ (n + 1) - 1) * p' z,
+    approx_sub (g.approx1 ap) (by approx), ?_⟩
+  simp [Nat.sub_eq_zero_iff_le]
+
+/-- The recursive case of `descent` -/
+lemma DescentGood.step (g : DescentGood k (n + 1) p f r) (kn : ¬k < 2 ^ n)
+    {h1 : (r.1 - p <<< (2 ^ (n + 1) - 1)).Monic}
+    {h2 : ((r.1 - p <<< (2 ^ (n + 1) - 1)).sqrt h1).HasInv 1} :
+    DescentGood k n p (f + 1) ((r.1 - p <<< (2 ^ (n + 1) - 1)).sqrt h1,
+      div2 ((r.2 - (.const 1 p.order : Series α) <<< (2 ^ (n + 1) - 1)) *
+        ((r.1 - p <<< (2 ^ (n + 1) - 1)).sqrt h1).inv 1 h2)) := by
+  have a1 : ∀ {p' : ℂ → ℂ}, approx p p' →
+      approx ((r.1 - p <<< (2 ^ (n + 1) - 1)).sqrt h1)
+        (fun z ↦ descent k n z (p' z) (f + 1)) := by
+    intro p' ap
+    simp only [descent, kn, ↓reduceIte]
+    refine Series.approx_sqrt ?_ (by simp [Nat.sub_eq_zero_iff_le])
+    exact approx_sub (g.approx1 ap) (by approx)
+  refine ⟨by simp [g.order1], by simp [g.order1, g.order2], a1, fun {p'} ap ↦ ?_⟩
+  simp only [descent_p, kn, ↓reduceIte]
+  simp only [div_eq_mul_inv, mul_inv, ← mul_assoc _ _⁻¹, mul_comm _ (2 : ℂ)⁻¹, mul_assoc _⁻¹]
+  simp only [← div2_eq_mul]
+  refine approx_div2 (approx_mul (approx_sub (g.approx2 ap) (by approx)) ?_)
+  exact Series.approx_inv (a1 ap) (by simp) (by simp)
+
+/-- `Series` computation of `descent` and `descent_p`, with the proof that it is one -/
+def Series.descentAux (k n : ℕ) (p : Series α) (f : ℕ) (h : DescentOk k n p f) :
+    {r : Series α × Series α // DescentGood k n p f r} :=
+  match f, h with
+  | 0, h => ⟨(.const 1 p.order, .const 0 p.order), .base h (.inl rfl)⟩
+  | f + 1, h =>
+    if kn : k < 2 ^ n then ⟨(.const 1 p.order, .const 0 p.order), .base h (.inr kn)⟩ else
+    let s := 2 ^ (n + 1) - 1
+    let r := p.descentAux k (n + 1) f h.succ
+    let b := sqrt (r.1.1 - p <<< s) (r.2.monic h.succ)
+    let db := div2 ((r.1.2 - (const 1 p.order : Series α) <<< s) *
+      b.inv 1 (r.2.monic h.succ).hasInv_sqrt)
+    ⟨(b, db), r.2.step kn⟩
+
+/-- `Series` computation of `descent` and `descent_p` -/
+def Series.descent (k n : ℕ) (p : Series α) (f : ℕ) (h : DescentOk k n p f) :
+    Series α × Series α :=
+  (p.descentAux k n f h).1
+
+variable {h : DescentOk k n p f}
+
+@[simp] lemma order_descent : (p.descent k n f h).1.order = p.order :=
+  (p.descentAux k n f h).2.order1
+
+@[simp] lemma order_descent_p : (p.descent k n f h).2.order = p.order :=
+  (p.descentAux k n f h).2.order2
+
+variable {p' : ℂ → ℂ}
+
+@[approx] lemma approx_descent (ap : approx p p') :
+    approx (p.descent k n f h).1 (fun z ↦ descent k n z (p' z) f) :=
+  (p.descentAux k n f h).2.approx1 ap
+
+@[approx] lemma approx_descent_p (ap : approx p p') :
+    approx (p.descent k n f h).2 (fun z ↦ descent_p k n z (p' z) f) :=
+  (p.descentAux k n f h).2.approx2 ap
+
+end Descent
+
+/-!
+### Series computation of `descent_s`
+-/
+
+section DescentS
+
+variable {m x : Series α} {r : Series α × Series α × Series α}
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+lemma DescentSOk.succ (h : DescentSOk k n m x (f + 1)) : DescentSOk k (n + 1) m x f := by
+  obtain ⟨am, ax, fuel, order⟩ := h
+  exact ⟨am, ax, by omega, order⟩
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+lemma DescentSOk.order_le (h : DescentSOk k n m x f) :
+    x.order ≤ 2 ^ n ∨ (f ≠ 0 ∧ ¬k < 2 ^ n) := by
+  obtain ⟨_, _, fuel, order⟩ := h
+  have := Nat.lt_two_pow_self (n := n)
+  omega
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+/-- The base cases of `descent_s` -/
+lemma DescentSGood.base (h : DescentSOk k n m x f) (b : f = 0 ∨ k < 2 ^ n) :
+    DescentSGood k n m x f (.const 1 x.order, .const 1 x.order, .const 0 x.order) := by
+  have le : x.order ≤ 2 ^ n := by
+    have := h.order_le
+    omega
+  have d1 : ∀ z q, descent k n z q f = cascade 2 n z := by
+    intro z q
+    cases f with
+    | zero => simp only [descent]
+    | succ f => simp only [descent, b.resolve_left (by omega), ↓reduceIte]
+  have d2 : ∀ z a b, descent_s k n z a b f = 0 := by
+    intro z a b
+    cases f with
+    | zero => simp only [descent_s]
+    | succ f => simp only [descent_s, b.resolve_left (by omega), ↓reduceIte]
+  refine ⟨by simp, fun _ _ ↦ ?_⟩
+  have c := approx_one_cascade (α := α) le
+  simp only [d1, d2]
+  exact ⟨c, c, Series.approx_zero⟩
+
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+/-- The arguments of the square roots in `descent_s` are monic -/
+lemma DescentSGood.monic (g : DescentSGood k (n + 1) m x f r) (h : DescentSOk k (n + 1) m x f) :
+    (r.1 - m <<< (2 ^ (n + 1) - 1)).Monic ∧ (r.2.1 - x <<< (2 ^ (n + 1) - 1)).Monic := by
+  obtain ⟨⟨m', am⟩, ⟨x', ax⟩, _, _⟩ := h
+  obtain ⟨ha, hb, _⟩ := g.approxs am ax
+  exact ⟨⟨fun z ↦ descent k (n + 1) z (m' z) f - z ^ (2 ^ (n + 1) - 1) * m' z,
+      approx_sub ha (by approx), by simp [Nat.sub_eq_zero_iff_le]⟩,
+    ⟨fun z ↦ descent k (n + 1) z (x' z) f - z ^ (2 ^ (n + 1) - 1) * x' z,
+      approx_sub hb (by approx), by simp [Nat.sub_eq_zero_iff_le]⟩⟩
+
+/-- The square roots in `descent_s` approximate `descent` -/
+lemma DescentSGood.approx_sqrts {m' x' : ℂ → ℂ}
+    (g : DescentSGood k (n + 1) m x f r) (am : approx m m') (ax : approx x x')
+    {ha : (r.1 - m <<< (2 ^ (n + 1) - 1)).Monic} {hb : (r.2.1 - x <<< (2 ^ (n + 1) - 1)).Monic} :
+    approx ((r.1 - m <<< (2 ^ (n + 1) - 1)).sqrt ha)
+      (fun z ↦ (descent k (n + 1) z (m' z) f - z ^ (2 ^ (n + 1) - 1) * m' z).sqrt) ∧
+    approx ((r.2.1 - x <<< (2 ^ (n + 1) - 1)).sqrt hb)
+      (fun z ↦ (descent k (n + 1) z (x' z) f - z ^ (2 ^ (n + 1) - 1) * x' z).sqrt) := by
+  obtain ⟨ga, gb, _⟩ := g.approxs am ax
+  constructor
+  · refine Series.approx_sqrt ?_ (by simp [Nat.sub_eq_zero_iff_le])
+    exact approx_sub ga (by approx)
+  · refine Series.approx_sqrt ?_ (by simp [Nat.sub_eq_zero_iff_le])
+    exact approx_sub gb (by approx)
+
+/-- The mean of the square roots in `descent_s` has an inverse -/
+lemma DescentSGood.hasInv (g : DescentSGood k (n + 1) m x f r) (h : DescentSOk k (n + 1) m x f)
+    {ha : (r.1 - m <<< (2 ^ (n + 1) - 1)).Monic} {hb : (r.2.1 - x <<< (2 ^ (n + 1) - 1)).Monic} :
+    (div2 ((r.1 - m <<< (2 ^ (n + 1) - 1)).sqrt ha +
+      (r.2.1 - x <<< (2 ^ (n + 1) - 1)).sqrt hb)).HasInv 1 := by
+  have nz : 2 ^ (n + 1) - 1 ≠ 0 := by simp [Nat.sub_eq_zero_iff_le]
+  obtain ⟨⟨m', am⟩, ⟨x', ax⟩, _, _⟩ := h
+  obtain ⟨a1, b1⟩ := g.approx_sqrts am ax (ha := ha) (hb := hb)
+  refine .intro (y' := fun z ↦ div2 (
+    (descent k (n + 1) z (m' z) f - z ^ (2 ^ (n + 1) - 1) * m' z).sqrt +
+    (descent k (n + 1) z (x' z) f - z ^ (2 ^ (n + 1) - 1) * x' z).sqrt))
+    (approx_div2 (approx_add a1 b1)) ?_ ?_
+  · simp only [descent_zero, zero_pow nz, zero_mul, sub_zero, Complex.sqrt_one, div2_eq_mul]
+    norm_num
+  · simp only [descent_zero, zero_pow nz, zero_mul, sub_zero, Complex.sqrt_one, div2_eq_mul]
+    norm_num
+
+/-- The recursive case of `descent_s` -/
+lemma DescentSGood.step (g : DescentSGood k (n + 1) m x f r) (kn : ¬k < 2 ^ n)
+    {ha : (r.1 - m <<< (2 ^ (n + 1) - 1)).Monic} {hb : (r.2.1 - x <<< (2 ^ (n + 1) - 1)).Monic}
+    {hi : (div2 ((r.1 - m <<< (2 ^ (n + 1) - 1)).sqrt ha +
+      (r.2.1 - x <<< (2 ^ (n + 1) - 1)).sqrt hb)).HasInv 1} :
+    DescentSGood k n m x (f + 1) ((r.1 - m <<< (2 ^ (n + 1) - 1)).sqrt ha,
+      (r.2.1 - x <<< (2 ^ (n + 1) - 1)).sqrt hb,
+      div2 ((r.2.2 - (.const 1 x.order : Series α) <<< (2 ^ (n + 1) - 1)) *
+        (div2 ((r.1 - m <<< (2 ^ (n + 1) - 1)).sqrt ha +
+          (r.2.1 - x <<< (2 ^ (n + 1) - 1)).sqrt hb)).inv 1 hi)) := by
+  have nz : 2 ^ (n + 1) - 1 ≠ 0 := by simp [Nat.sub_eq_zero_iff_le]
+  refine ⟨fun mo ↦ ?_, fun {m' x'} am ax ↦ ?_⟩
+  · obtain ⟨h1, h2, h3⟩ := g.orders mo
+    simp [h1, h2, h3, mo]
+  · obtain ⟨_, _, gd⟩ := g.approxs am ax
+    obtain ⟨a1, b1⟩ := g.approx_sqrts am ax (ha := ha) (hb := hb)
+    simp only [descent, descent_s, kn, ↓reduceIte]
+    refine ⟨a1, b1, ?_⟩
+    have e : ∀ u v w : ℂ, u / (v + w) = div2 (u * (div2 (v + w))⁻¹) := by
+      intro u v w
+      simp only [div2_eq_mul, mul_inv, inv_inv, div_eq_mul_inv]
+      ring
+    simp only [e]
+    refine approx_div2 (approx_mul (approx_sub gd (by approx)) ?_)
+    refine Series.approx_inv (approx_div2 (approx_add a1 b1)) ?_ ?_
+    · simp only [descent_zero, zero_pow nz, zero_mul, sub_zero, Complex.sqrt_one, div2_eq_mul]
+      norm_num
+    · simp only [descent_zero, zero_pow nz, zero_mul, sub_zero, Complex.sqrt_one, div2_eq_mul]
+      norm_num
+
+/-- `Series` computation of `descent` at a point series `m` and at an enclosure `x`, and of
+`descent_s` between them, with the proof that it is one -/
+def Series.descent_s_aux (k n : ℕ) (m x : Series α) (f : ℕ) (h : DescentSOk k n m x f) :
+    {r : Series α × Series α × Series α // DescentSGood k n m x f r} :=
+  match f, h with
+  | 0, h => ⟨(.const 1 x.order, .const 1 x.order, .const 0 x.order), .base h (.inl rfl)⟩
+  | f + 1, h =>
+    if kn : k < 2 ^ n then
+      ⟨(.const 1 x.order, .const 1 x.order, .const 0 x.order), .base h (.inr kn)⟩ else
+    let s := 2 ^ (n + 1) - 1
+    let r := Series.descent_s_aux k (n + 1) m x f h.succ
+    let a := sqrt (r.1.1 - m <<< s) (r.2.monic h.succ).1
+    let b := sqrt (r.1.2.1 - x <<< s) (r.2.monic h.succ).2
+    ⟨(a, b, div2 ((r.1.2.2 - (const 1 x.order : Series α) <<< s) *
+      (div2 (a + b)).inv 1 (r.2.hasInv h.succ))), r.2.step kn⟩
 
 /-- `Series` computation of `descent` at a point series `m` and at an enclosure `x`, and of
 `descent_s` between them -/
-def Series.descent_s (k n : ℕ) (m x : Series α) (f : ℕ) : Series α × Series α × Series α :=
-  let o := x.order
-  match f with
-  | 0 => (.const 1 o, .const 1 o, .const 0 o)
-  | f + 1 =>
-    if k < 2 ^ n then (.const 1 o, .const 1 o, .const 0 o) else
-    let s := 2 ^ (n + 1) - 1
-    let r := Series.descent_s k (n + 1) m x f
-    let a := sqrt (r.1 - m <<< s)
-    let b := sqrt (r.2.1 - x <<< s)
-    (a, b, div2 ((r.2.2 - (const 1 o : Series α) <<< s) * (div2 (a + b)).inv 1))
+def Series.descent_s (k n : ℕ) (m x : Series α) (f : ℕ) (h : DescentSOk k n m x f) :
+    Series α × Series α × Series α :=
+  (Series.descent_s_aux k n m x f h).1
 
-lemma approx_descent_s {m x : Series α} {m' x' : ℂ → ℂ} (am : approx m m') (ax : approx x x')
-    (fuel : k - n ≤ f) (xk : x.order ≤ k) :
-    approx (Series.descent_s k n m x f).1 (fun z ↦ descent k n z (m' z) f) ∧
-    approx (Series.descent_s k n m x f).2.1 (fun z ↦ descent k n z (x' z) f) ∧
-    approx (Series.descent_s k n m x f).2.2 (fun z ↦ descent_s k n z (m' z) (x' z) f) := by
-  induction' f with f h generalizing n
-  · simp only [descent, Series.descent_s, descent_s]
-    simp only [nonpos_iff_eq_zero, Nat.sub_eq_zero_iff_le] at fuel
-    have c := approx_one_cascade (α := α) (k := x.order) (n := n)
-      (le_trans (by order) Nat.lt_two_pow_self.le)
-    exact ⟨c, c, Series.approx_zero⟩
-  · simp only [Series.descent_s, descent, descent_s]
-    split_ifs with kn
-    · have c := approx_one_cascade (α := α) (k := x.order) (n := n) (by omega)
-      exact ⟨c, c, Series.approx_zero⟩
-    · obtain ⟨ha, hb, hd⟩ := h (n := n + 1) (by omega)
-      have nz : 2 ^ (n + 1) - 1 ≠ 0 := by simp [Nat.sub_eq_zero_iff_le]
-      have a1 : approx ((Series.descent_s k (n + 1) m x f).1 - m <<< (2 ^ (n + 1) - 1)).sqrt
-          (fun z ↦ (descent k (n + 1) z (m' z) f - z ^ (2 ^ (n + 1) - 1) * m' z).sqrt) := by
-        refine Series.approx_sqrt ?_ (by simp [Nat.sub_eq_zero_iff_le])
-        exact approx_sub ha (by approx)
-      have b1 : approx ((Series.descent_s k (n + 1) m x f).2.1 - x <<< (2 ^ (n + 1) - 1)).sqrt
-          (fun z ↦ (descent k (n + 1) z (x' z) f - z ^ (2 ^ (n + 1) - 1) * x' z).sqrt) := by
-        refine Series.approx_sqrt ?_ (by simp [Nat.sub_eq_zero_iff_le])
-        exact approx_sub hb (by approx)
-      refine ⟨a1, b1, ?_⟩
-      have e : ∀ u v w : ℂ, u / (v + w) = div2 (u * (div2 (v + w))⁻¹) := by
-        intro u v w
-        simp only [div2_eq_mul, mul_inv, inv_inv, div_eq_mul_inv]
-        ring
-      simp only [e]
-      refine approx_div2 (approx_mul (approx_sub hd (by approx)) ?_)
-      refine Series.approx_inv (approx_div2 (approx_add a1 b1)) ?_ ?_
-      · simp only [descent_zero, zero_pow nz, zero_mul, sub_zero, Complex.sqrt_one, div2_eq_mul]
-        norm_num
-      · simp only [descent_zero, zero_pow nz, zero_mul, sub_zero, Complex.sqrt_one, div2_eq_mul]
-        norm_num
+variable {h : DescentSOk k n m x f}
 
-section Order
-omit [ApproxSeries α ℂ] [ApproxDiv2 α ℂ]
+lemma order_descent_s (mo : m.order = x.order) :
+    (Series.descent_s k n m x f h).1.order = x.order ∧
+    (Series.descent_s k n m x f h).2.1.order = x.order ∧
+    (Series.descent_s k n m x f h).2.2.order = x.order :=
+  (Series.descent_s_aux k n m x f h).2.orders mo
 
-omit [Div2Zero α] in
-@[simp] lemma order_descent {p : Series α} : (p.descent k n f).1.order = p.order := by
- induction' f with f h generalizing n
- · simp [Series.descent]
- · simp [Series.descent, apply_ite, h]
+lemma approx_descent_s {m' x' : ℂ → ℂ} (am : approx m m')
+    (ax : approx x x') :
+    approx (Series.descent_s k n m x f h).1 (fun z ↦ descent k n z (m' z) f) ∧
+    approx (Series.descent_s k n m x f h).2.1 (fun z ↦ descent k n z (x' z) f) ∧
+    approx (Series.descent_s k n m x f h).2.2 (fun z ↦ descent_s k n z (m' z) (x' z) f) :=
+  (Series.descent_s_aux k n m x f h).2.approxs am ax
 
-omit [Div2Zero α] in
-@[simp] lemma order_descent_p {p : Series α} : (p.descent k n f).2.order = p.order := by
- induction' f with f h generalizing n
- · simp [Series.descent]
- · simp [Series.descent, apply_ite, h, order_descent]
-
-omit [Div2Zero α] in
-lemma order_descent_s {m x : Series α} (mo : m.order = x.order) :
-    (Series.descent_s k n m x f).1.order = x.order ∧
-    (Series.descent_s k n m x f).2.1.order = x.order ∧
-    (Series.descent_s k n m x f).2.2.order = x.order := by
- induction' f with f h generalizing n
- · simp [Series.descent_s]
- · obtain ⟨h1, h2, h3⟩ := h (n := n + 1)
-   simp only [Series.descent_s]
-   split_ifs
-   · simp
-   · simp [h1, h2, h3, mo]
-end Order
+end DescentS
 
 /-!
 ### Newton's method for `pray` using `descent`
 -/
 
+omit [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ] in
+lemma PrayGood.ok {p : Series α} (g : PrayGood k p) : DescentOk k 0 p k := by
+  obtain ⟨ap, order⟩ := g
+  exact ⟨ap, by omega, order⟩
+
+lemma PrayGood.hasInv {p : Series α} (g : PrayGood k p) :
+    (.const 1 k - (p.descent k 0 k g.ok).2 : Series α).HasInv 1 := by
+  obtain ⟨⟨p', ap⟩, _⟩ := g
+  exact hasInv_one_sub (approx_descent_p ap) (by simp)
+
+lemma DescentSOk.hasInv {m x : Series α} (h : DescentSOk k 0 m x k) :
+    (.const 1 k - (Series.descent_s k 0 m x k h).2.2 : Series α).HasInv 1 := by
+  obtain ⟨⟨m', am⟩, ⟨x', ax⟩, _, _⟩ := h
+  exact hasInv_one_sub (approx_descent_s am ax).2.2 (by simp)
+
 /-- Newton solvers for `pray` using `descent` -/
 def pray_newton (k : ℕ) : Newton α where
   order := k
   start := 1
-  step p :=
-    let (a, da) := p.descent k 0 k
-    p - (p - a) * (.const 1 k - da).inv 1
-  tight m x :=
-    let r := Series.descent_s k 0 m x k
-    m - (m - r.1) * (.const 1 k - r.2.2).inv 1
-  order_step p le := by simp [le]
-  order_tight m x mo le := by
-    obtain ⟨h1, _, h3⟩ := order_descent_s (k := k) (n := 0) (f := k) mo
+  good := PrayGood k
+  good2 m x := DescentSOk k 0 m x k
+  step p g :=
+    let r := p.descent k 0 k g.ok
+    p - (p - r.1) * (.const 1 k - r.2).inv 1 g.hasInv
+  tight m x g :=
+    let r := Series.descent_s k 0 m x k g
+    m - (m - r.1) * (.const 1 k - r.2.2).inv 1 g.hasInv
+  order_step p g le := by simp [le]
+  order_tight m x g mo le := by
+    obtain ⟨h1, _, h3⟩ := order_descent_s (h := g) mo
     simp [h1, h3, mo, le]
 
 /-- `pray_newton` is correct! -/
@@ -411,11 +621,13 @@ lemma valid_pray_newton (k : ℕ) :
   fc := by simp
   f0 := by simp
   start := by simp [pray_newton]
-  step {p p'} p'0 a po le := by
+  good _ a _ le := ⟨⟨_, a⟩, le⟩
+  good2 am _ ax _ _ _ le := ⟨⟨_, am⟩, ⟨_, ax⟩, by omega, le⟩
+  step {p p'} g p'0 a po le := by
     simp only [pray_newton] at le
     refine approx_sub a (approx_mul ?_ ?_)
     · simp only [Pi.zero_apply, sub_zero]
-      exact approx_sub a (approx_descent a (by omega) le)
+      exact approx_sub a (approx_descent a)
     · have de : ∀ᶠ z in 𝓝 0, deriv (fun p ↦ p - descent k 0 z p k) (p' z) =
           1 - descent_p k 0 z (p' z) k := by
         have t : ContinuousAt (fun z ↦ (z, p' z)) 0 := by
@@ -426,10 +638,10 @@ lemma valid_pray_newton (k : ℕ) :
         rw [deriv_fun_sub (by fun_prop) d.differentiableAt, deriv_id'', d.deriv]
       refine Series.approx_inv ?_ (by simp) (by simp)
       refine Series.congr_right_of_eventuallyEq ?_ de
-      exact approx_sub Series.approx_one (approx_descent_p a (by omega) le)
-  tight {m x m' x'} am m0 ax x0 mo xo xle fx := by
+      exact approx_sub Series.approx_one (approx_descent_p a)
+  tight {m x m' x'} g am m0 ax x0 mo xo xle fx := by
     simp only [pray_newton] at xle
-    obtain ⟨ha, _, hd⟩ := approx_descent_s (k := k) (n := 0) (f := k) am ax (by omega) xle
+    obtain ⟨ha, _, hd⟩ := approx_descent_s (h := g) am ax
     have dm : ContDiffAt ℂ (x.order - 1) m' 0 := mo ▸ Series.contDiffAt_of_approx am (mo ▸ xo)
     have dx : ContDiffAt ℂ (x.order - 1) x' 0 := Series.contDiffAt_of_approx ax xo
     refine Newton.approx_of_newton_tight (k := x.order) (f := fun z p : ℂ ↦ p - descent k 0 z p k)
@@ -452,18 +664,16 @@ lemma valid_pray_newton (k : ℕ) :
       simp only [pray_newton]
       refine approx_sub am (approx_mul (approx_sub am ha) ?_)
       exact Series.approx_inv (approx_sub Series.approx_one hd) (by simp) (by simp)
-    · obtain ⟨h1, _, h3⟩ := order_descent_s (k := k) (n := 0) (f := k) mo
+    · obtain ⟨h1, _, h3⟩ := order_descent_s (h := g) mo
       simp [pray_newton, h1, h3, mo, xle]
 
-omit [ApproxSeries α ℂ] [ApproxDiv2 α ℂ] in
 /-- Series computation of `pray` -/
 def spray (k : ℕ) : Series α :=
-  (pray_newton k).solve k
+  (pray_newton k).solve (valid_pray_newton k).isValid k (Nat.le_refl k)
 
 /-- `spray` approximates the Mandelbrot Böttcher series -/
 @[approx] lemma approx_spray (k : ℕ) : approx (spray k : Series α) (pray 2) := by
   apply (valid_pray_newton k).approx_exact
-  · simp only [pray_newton, le_refl]
   · simp only [pray_zero]
   · intro i lt
     exact (pray_analytic (by simp)).of_le le_top
@@ -473,7 +683,5 @@ def spray (k : ℕ) : Series α :=
     · filter_upwards [descent_eq_pray (k := k)] with z e
       aesop
 
-omit [ApproxSeries α ℂ] [ApproxDiv2 α ℂ] [Div2Zero α] in
-@[simp] lemma order_spray (k : ℕ) : (spray k : Series α).order = k := by
-  rw [spray, Newton.order_solve]
-  simp only [pray_newton, le_refl]
+@[simp] lemma order_spray (k : ℕ) : (spray k : Series α).order = k :=
+  Newton.order_solve

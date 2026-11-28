@@ -45,12 +45,14 @@ lemma area_mandelbrot_le_upper (n0 : n ≠ 0) : volume.real mandelbrot ≤ π * 
 ### Series approximation of `upper`
 -/
 
-variable {α : Type} [SeriesScalar α] [ApproxSeries α ℝ] [ApproxSeries α ℂ] [Div2 α] [Div2Zero α]
-  [ApproxDiv2 α ℂ] [NormSq α] [ApproxNormSq α ℂ]
+variable {α : Type} [SeriesScalar α] [ApproxSeries α ℂ] [Div2 α] [Div2Zero α] [ApproxDiv2 α ℂ]
+  [NormSq α]
 
 /-- Series approximation of `upper` -/
 def supper (n : ℕ) : α :=
   (spray n).sum fun k (x : α) ↦ (1 - k) * NormSq.normSq x
+
+variable [ApproxSeries α ℝ] [ApproxNormSq α ℂ]
 
 /-- `supper n` approximates `upper n` -/
 @[approx] lemma approx_supper (n : ℕ) : approx (supper n : α) (upper n) := by
