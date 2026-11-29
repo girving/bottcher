@@ -19,7 +19,11 @@ rev = "75d38a904591d9ae222c5ee99952815ef07b60d9"
 [[require]]
 name = "series"
 git = "https://github.com/girving/series"
-rev = "1661b9735573901d7395caa4f2ce4aee9b903064"
+rev = "fcd6bc23e398c2a8bec9d1da5e17bcf610f89f9a"
 
 [[lean_lib]]
 name = "Bottcher"
+
+[[lean_exe]]
+name = "area"
+root = "AreaBench"

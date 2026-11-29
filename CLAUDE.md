@@ -29,3 +29,17 @@ they give, on top of [ray](https://github.com/girving/ray) (the mathematics) and
 
 `supper n` is `0.67220183` at `n = 64`, `0.64588195` at `n = 128` and at most `0.63006` at `n = 256`
 (exact arithmetic). An `Interval` computation should enclose these.
+
+`stamp build area` builds `AreaBench.lean`, which prints the `Interval` bound at the orders given on
+the command line. Measured upper ends of `supper n` (not theorems), with the width of the interval:
+
+| `n` | upper end | width | time |
+|---|---|---|---|
+| 256 | 0.630058108 | 2.0e-17 | 5 s |
+| 1024 | 0.603497425 | 3.6e-15 | 32 s |
+| 4096 | 0.583989057 | 2.0e-12 | 150 s |
+| 8192 | 0.574924596 | 1.4e-9 | 312 s |
+| 16384 | 0.570130288 | 1.7 | 582 s |
+
+Past `n = 8192` the 64 bit endpoints run out of precision: the bound at 16384 is valid but most of
+its terms contribute nothing. Going further needs higher precision scalars, not more speed.
